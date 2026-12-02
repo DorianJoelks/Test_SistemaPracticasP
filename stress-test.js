@@ -195,7 +195,7 @@ export function collectVmMetrics() {
     });
 
     if (res.status === 200 && typeof res.body === 'string') {
-        const contentType = res.headers['Content-Type'] || res.headers['content-type'] || '';
+        const contentType = String(res.headers['Content-Type'] || res.headers['content-type'] || '');
         if (contentType.includes('application/json') || res.body.trim().startsWith('{')) {
             try {
                 const json = JSON.parse(res.body);

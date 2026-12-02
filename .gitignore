@@ -2,11 +2,12 @@
 logs_*/
 *.log
 
-# Reportes generados por k6
+# Reportes generados por k6 y monitor de Ubuntu
 stress-report.html
 stress-summary.json
 stress-summary.md
 vm-metrics-series.json
+vm-metrics-series.json.tmp
 vm-metrics-server.pid
 
 # Archivos de sistema / IDE

@@ -45,21 +45,53 @@ jobs:
           BASE_URL: ${{ github.event.inputs.base_url || vars.BASE_URL || 'http://172.28.36.26:3000' }}
           MAX_VUS: ${{ github.event.inputs.max_vus || '1500' }}
           METRICS_URL: ${{ github.event.inputs.metrics_url || vars.METRICS_URL || 'http://127.0.0.1:9105/metrics' }}
+          NO_PROXY: '127.0.0.1,localhost,::1,172.28.36.26'
+          no_proxy: '127.0.0.1,localhost,::1,172.28.36.26'
         run: |
           set +e
-          NODE_BIN=$(command -v node || find "$RUNNER_ROOT" /home -name "node" -type f -executable 2>/dev/null | head -n 1)
-          echo "=== Iniciando recolector de recursos Ubuntu con: $NODE_BIN ==="
 
-          # Limpiar cualquier proceso previo en el puerto 9105
+          # Localizar binario Node.js glibc funcional (priorizando el Node 24/20 nativo del runner y excluyendo *alpine*)
+          NODE_BIN=""
+          RUNNER_DIR="$(cd "$GITHUB_WORKSPACE/../../.." 2>/dev/null && pwd || echo "/home/practicas_pre/actions-runner")"
+          for candidate in \
+            "$RUNNER_DIR/externals/node24/bin/node" \
+            "$RUNNER_DIR/externals/node20/bin/node" \
+            "$(command -v node 2>/dev/null)" \
+            $(find "$RUNNER_DIR/externals" /home /usr -name "node" -type f -executable ! -path "*alpine*" ! -path "*node_modules*" 2>/dev/null); do
+            if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+              NODE_VER=$("$candidate" -e "const fs=require('fs'),http=require('http');process.stdout.write(process.version)" 2>/dev/null)
+              if [ $? -eq 0 ] && [ -n "$NODE_VER" ]; then
+                NODE_BIN="$candidate"
+                echo "=== Node funcional detectado: $NODE_BIN ($NODE_VER) ==="
+                break
+              fi
+            fi
+          done
+
+          if [ -z "$NODE_BIN" ]; then
+            echo "##[error]No se encontró un binario de Node.js compatible en el servidor."
+            exit 1
+          fi
+
+          # Limpiar posibles procesos previos en el puerto 9105 y archivos anteriores
+          rm -f vm-metrics-series.json ubuntu-metrics.log
           fuser -k 9105/tcp 2>/dev/null || true
 
-          "$NODE_BIN" scripts/ubuntu-metrics-server.mjs > ubuntu-metrics.log 2>&1 &
+          "$NODE_BIN" scripts/ubuntu-metrics-server.cjs > ubuntu-metrics.log 2>&1 &
           METRICS_PID=$!
-          sleep 2
 
-          echo "Muestra inicial de recursos:"
-          curl -s http://127.0.0.1:9105/metrics || cat ubuntu-metrics.log
-          echo ""
+          # Esperar hasta 5s a que el servidor de métricas responda y genere la primera muestra real
+          for i in 1 2 3 4 5; do
+            sleep 1
+            SAMPLE=$(curl --noproxy '*' -sf http://127.0.0.1:9105/metrics 2>/dev/null || true)
+            if [ -n "$SAMPLE" ] && [ -f vm-metrics-series.json ]; then
+              echo "=== Recolector de CPU/RAM Ubuntu activo (PID: $METRICS_PID) ==="
+              echo "Muestra inicial: $SAMPLE"
+              break
+            fi
+          done
+
+          cat ubuntu-metrics.log || true
 
           echo "=== Ejecutando k6 Stress Test ==="
           k6 run \
@@ -73,8 +105,8 @@ jobs:
           kill -TERM "$METRICS_PID" 2>/dev/null || true
           wait "$METRICS_PID" 2>/dev/null || true
 
-          echo "=== Generando reporte visual en GitHub Summary ==="
-          "$NODE_BIN" scripts/generate-step-summary.mjs
+          echo "=== Enriqueciendo reportes y publicando visualización CPU/RAM en GitHub Summary ==="
+          "$NODE_BIN" scripts/generate-step-summary.cjs
 
           exit $K6_EXIT_CODE
 
@@ -88,4 +120,5 @@ jobs:
             stress-summary.json
             stress-summary.md
             vm-metrics-series.json
+            ubuntu-metrics.log
           if-no-files-found: warn
