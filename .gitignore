@@ -1,0 +1,14 @@
+# Logs de GitHub Actions y ejecuciones locales
+logs_*/
+*.log
+
+# Reportes generados por k6
+stress-report.html
+stress-summary.json
+stress-summary.md
+vm-metrics-series.json
+vm-metrics-server.pid
+
+# Archivos de sistema / IDE
+.DS_Store
+Thumbs.db

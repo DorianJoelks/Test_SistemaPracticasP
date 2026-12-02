@@ -1,4 +1,4 @@
-name: K6 Stress Test
+name: K6 Stress Test + Ubuntu Resource Monitor
 
 on:
   push:
@@ -11,38 +11,73 @@ on:
         description: 'VUs máximos a simular'
         required: false
         default: '1500'
+      base_url:
+        description: 'URL base de la aplicación objetivo'
+        required: false
+        default: 'http://172.28.36.26:3000'
       metrics_url:
-        description: 'URL de métricas de la VM (ej. http://172.28.36.26:9100/metrics)'
+        description: 'URL de métricas externas (vacío = monitor local automático en Ubuntu)'
         required: false
         default: ''
 
 jobs:
   stress-test:
-    name: Run k6 Stress Test
+    name: Run k6 Stress Test & Monitor Ubuntu CPU/RAM
     runs-on: self-hosted
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Mostrar estado inicial del servidor Ubuntu
+        run: |
+          echo "=== Información del Servidor Ubuntu ==="
+          uname -a || true
+          lscpu | grep -E "Model name|CPU\(s\):" || nproc || true
+          free -h || true
+          uptime || true
+
+      - name: Iniciar recolector local de CPU y RAM (Ubuntu)
+        run: |
+          NODE_BIN=$(command -v node || find "$RUNNER_ROOT" /home -name "node" -type f -executable 2>/dev/null | head -n 1)
+          echo "Usando Node en: $NODE_BIN"
+          nohup "$NODE_BIN" scripts/ubuntu-metrics-server.mjs > ubuntu-metrics.log 2>&1 &
+          echo $! > vm-metrics-server.pid
+          sleep 2
+          curl -s http://127.0.0.1:9105/metrics || cat ubuntu-metrics.log
+
       - name: Setup k6
         uses: grafana/setup-k6-action@v1
 
       - name: Run k6 Stress Test
+        id: k6_run
         uses: grafana/run-k6-action@v1
         env:
-          K6_MAX_VUS: ${{ github.event.inputs.max_vus || '1500' }}
-          K6_METRICS_URL: ${{ github.event.inputs.metrics_url || vars.METRICS_URL || '' }}
+          BASE_URL: ${{ github.event.inputs.base_url || vars.BASE_URL || 'http://172.28.36.26:3000' }}
+          MAX_VUS: ${{ github.event.inputs.max_vus || '1500' }}
+          METRICS_URL: ${{ github.event.inputs.metrics_url || vars.METRICS_URL || 'http://127.0.0.1:9105/metrics' }}
         with:
           path: stress-test.js
-          flags: -e MAX_VUS=${{ github.event.inputs.max_vus || '1500' }} -e METRICS_URL=${{ github.event.inputs.metrics_url || vars.METRICS_URL || '' }}
+          flags: -e BASE_URL=${{ github.event.inputs.base_url || vars.BASE_URL || 'http://172.28.36.26:3000' }} -e MAX_VUS=${{ github.event.inputs.max_vus || '1500' }} -e METRICS_URL=${{ github.event.inputs.metrics_url || vars.METRICS_URL || 'http://127.0.0.1:9105/metrics' }}
 
-      - name: Upload Stress Test Reports
+      - name: Detener recolector y publicar visualización CPU/RAM en GitHub Summary
+        if: always()
+        run: |
+          if [ -f vm-metrics-server.pid ]; then
+            kill -TERM "$(cat vm-metrics-server.pid)" 2>/dev/null || true
+            sleep 1
+          fi
+          NODE_BIN=$(command -v node || find "$RUNNER_ROOT" /home -name "node" -type f -executable 2>/dev/null | head -n 1)
+          "$NODE_BIN" scripts/generate-step-summary.mjs
+
+      - name: Upload Stress Test & Ubuntu Resource Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: k6-stress-reports
+          name: k6-stress-and-ubuntu-metrics-reports
           path: |
             stress-report.html
             stress-summary.json
+            stress-summary.md
+            vm-metrics-series.json
           if-no-files-found: warn
