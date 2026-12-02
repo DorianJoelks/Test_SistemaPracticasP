@@ -45,10 +45,10 @@ jobs:
           BASE_URL: ${{ github.event.inputs.base_url || vars.BASE_URL || 'http://172.28.36.26:3000' }}
           MAX_VUS: ${{ github.event.inputs.max_vus || '1500' }}
           METRICS_URL: ${{ github.event.inputs.metrics_url || vars.METRICS_URL || 'http://127.0.0.1:9105/metrics' }}
-          NO_PROXY: '127.0.0.1,localhost,::1,172.28.36.26'
-          no_proxy: '127.0.0.1,localhost,::1,172.28.36.26'
         run: |
           set +e
+          export NO_PROXY='127.0.0.1,localhost,::1,172.28.36.26'
+          export no_proxy='127.0.0.1,localhost,::1,172.28.36.26'
 
           # Localizar binario Node.js glibc funcional (priorizando el Node 24/20 nativo del runner y excluyendo *alpine*)
           NODE_BIN=""
