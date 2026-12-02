@@ -111,10 +111,6 @@ function sampleMetrics() {
     timeline.push(latestSnapshot);
 }
 
-// Muestreo periódico cada 2 segundos
-sampleMetrics();
-const interval = setInterval(sampleMetrics, 2000);
-
 function flushTimeline() {
     try {
         fs.writeFileSync(
@@ -137,7 +133,13 @@ function flushTimeline() {
     }
 }
 
-const flushInterval = setInterval(flushTimeline, 6000);
+// Muestreo periódico cada 2 segundos y guardado continuo en disco
+sampleMetrics();
+flushTimeline();
+const interval = setInterval(() => {
+    sampleMetrics();
+    flushTimeline();
+}, 2000);
 
 const server = http.createServer((req, res) => {
     if (req.url === '/metrics' || req.url === '/') {
@@ -160,7 +162,6 @@ server.listen(PORT, '127.0.0.1', () => {
 
 function shutdown() {
     clearInterval(interval);
-    clearInterval(flushInterval);
     flushTimeline();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 500);
