@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      max_vus:
+        description: 'VUs máximos a simular'
+        required: false
+        default: '1500'
+      metrics_url:
+        description: 'URL de métricas de la VM (ej. http://172.28.36.26:9100/metrics)'
+        required: false
+        default: ''
 
 jobs:
   stress-test:
@@ -21,5 +30,19 @@ jobs:
 
       - name: Run k6 Stress Test
         uses: grafana/run-k6-action@v1
+        env:
+          K6_MAX_VUS: ${{ github.event.inputs.max_vus || '1500' }}
+          K6_METRICS_URL: ${{ github.event.inputs.metrics_url || vars.METRICS_URL || '' }}
         with:
           path: stress-test.js
+          flags: -e MAX_VUS=${{ github.event.inputs.max_vus || '1500' }} -e METRICS_URL=${{ github.event.inputs.metrics_url || vars.METRICS_URL || '' }}
+
+      - name: Upload Stress Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-stress-reports
+          path: |
+            stress-report.html
+            stress-summary.json
+          if-no-files-found: warn
